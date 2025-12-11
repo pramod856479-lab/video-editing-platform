@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Simple Browser Video Editor</title>
+  <style>
+    :root{--bg:#0b1220;--panel:#0f1724;--accent:#06b6d4;--muted:#94a3b8}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#071021,#071733);color:#e6eef6}
+    .wrap{max-width:1100px;margin:20px auto;padding:16px}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.6)}
+    header{display:flex;align-items:center;gap:12px}
+    header h1{margin:0;font-size:18px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:12px;margin-top:12px}
+    .controls{display:flex;flex-direction:column;gap:8px}
+    label{font-size:13px;color:var(--muted)}
+    input[type=range]{width:100%}
+    canvas{width:100%;background:#000;border-radius:8px}
+    .btn{background:var(--accent);border:none;padding:8px 12px;border-radius:8px;color:#042027;cursor:pointer;font-weight:700}
+    .btn.ghost{background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,0.04)}
+    .small{font-size:13px;color:var(--muted)}
+    .row{display:flex;gap:8px;align-items:center}
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+    .timeline{display:flex;gap:8px;align-items:center}
+    .file-input{display:flex;gap:8px;align-items:center}
+    a.download-link{display:inline-block;padding:8px 12px;border-radius:8px;background:#10b981;color:#042027;text-decoration:none;font-weight:600}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <h1>Simple Browser Video Editor</h1>
+        <div style="flex:1"></div>
+        <div class="small">Output: WebM (browser recording)</div>
+      </header>
+
+      <div class="grid">
+        <section>
+          <div class="file-input" style="margin-top:12px">
+            <input id="file" type="file" accept="video/*" />
+            <button id="loadSample" class="btn ghost">Sample Video</button>
+          </div>
+
+          <div style="margin-top:12px" class="card">
+            <canvas id="canvas" width="860" height="480"></canvas>
+            <video id="video" style="display:none" crossorigin="anonymous"></video>
+          </div>
+
+          <div style="margin-top:10px" class="row">
+            <button id="playSel" class="btn">Play Selection ▶</button>
+            <button id="recordSel" class="btn">Export Selection ⤓</button>
+            <a id="download" class="download-link" style="display:none">Download</a>
+            <div style="flex:1"></div>
+            <button id="resetFilters" class="btn ghost">Reset Filters</button>
+          </div>
+
+          <div style="margin-top:8px" class="card">
+            <div class="timeline">
+              <label>Start: <span id="startLabel">0.00</span>s</label>
+              <input id="start" type="range" min="0" max="1" step="0.01" value="0">
+              <label>End: <span id="endLabel">0.00</span>s</label>
+              <input id="end" type="range" min="0" max="1" step="0.01" value="1">
+            </div>
+            <div style="margin-top:6px" class="row">
+              <label class="small">Playback speed</label>
+              <input id="speed" type="range" min="0.25" max="2" step="0.05" value="1">
+              <span id="speedLabel" class="small">1x</span>
+            </div>
+          </div>
+        </section>
+
+        <aside>
+          <div class="card">
+            <strong>Filters / Adjustments</strong>
+            <div style="margin-top:8px" class="controls">
+              <label>Brightness <span id="brightVal">100%</span></label>
+              <input id="brightness" type="range" min="50" max="200" value="100">
+              <label>Contrast <span id="contrastVal">100%</span></label>
+              <input id="contrast" type="range" min="50" max="200" value="100">
+              <label>Saturation <span id="saturVal">100%</span></label>
+              <input id="saturation" type="range" min="0" max="200" value="100">
+              <label>Grayscale <span id="grayVal">0%</span></label>
+              <input id="grayscale" type="range" min="0" max="100" value="0">
+              <label class="small">Trim + Export: selects region between Start and End. Export creates a WebM recorded from canvas (works offline in modern browsers).</label>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <strong>Tips</strong>
+            <ul class="small">
+              <li>Large videos may be slow — trim shorter segments for faster export.</li>
+              <li>For advanced exports (MP4, encoding options), use server-side or ffmpeg.wasm integration.</li>
+              <li>Use the "Sample Video" to test quickly.</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <footer>
+        <small class="small">Made with ❤️ — Open the browser console (F12) for logs. If something fails, try Chrome or Edge for best support.</small>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // Elements
+    const fileInput = document.getElementById('file');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const startR = document.getElementById('start');
+    const endR = document.getElementById('end');
+    const startLabel = document.getElementById('startLabel');
+    const endLabel = document.getElementById('endLabel');
+    const playSel = document.getElementById('playSel');
+    const recordSel = document.getElementById('recordSel');
+    const download = document.getElementById('download');
+    const speed = document.getElementById('speed');
+    const speedLabel = document.getElementById('speedLabel');
+    const brightness = document.getElementById('brightness');
+    const contrast = document.getElementById('contrast');
+    const saturation = document.getElementById('saturation');
+    const grayscale = document.getElementById('grayscale');
+    const brightVal = document.getElementById('brightVal');
+    const contrastVal = document.getElementById('contrastVal');
+    const saturVal = document.getElementById('saturVal');
+    const grayVal = document.getElementById('grayVal');
+    const resetFilters = document.getElementById('resetFilters');
+    const loadSample = document.getElementById('loadSample');
+
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let rafId = null;
+
+    // Helpers
+    function applyFilters(){
+      const f = `brightness(${brightness.value}%) contrast(${contrast.value}%) saturate(${saturation.value}%) grayscale(${grayscale.value}%)`;
+      canvas.style.filter = f; // for preview
+      // also applied when drawing to canvas via ctx.filter
+      ctx.filter = f;
+      brightVal.textContent = brightness.value + '%';
+      contrastVal.textContent = contrast.value + '%';
+      saturVal.textContent = saturation.value + '%';
+      grayVal.textContent = grayscale.value + '%';
+    }
+
+    function drawFrame(){
+      if(video.readyState < 2) return;
+      // maintain aspect ratio and fit canvas
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      if(!vw || !vh) return;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const scale = Math.min(cw / vw, ch / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      const dx = (cw - dw)/2;
+      const dy = (ch - dh)/2;
+      ctx.save();
+      ctx.clearRect(0,0,cw,ch);
+      // apply filter on context
+      ctx.filter = canvas.style.filter || 'none';
+      ctx.drawImage(video, 0, 0, vw, vh, dx, dy, dw, dh);
+      ctx.restore();
+    }
+
+    function renderLoop(){
+      drawFrame();
+      rafId = requestAnimationFrame(renderLoop);
+    }
+
+    // File load
+    fileInput.addEventListener('change', (e)=>{
+      const f = e.target.files && e.target.files[0];
+      if(!f) return;
+      const url = URL.createObjectURL(f);
+      loadVideo(url);
+    });
+
+    loadSample.addEventListener('click', ()=>{
+      // small sample video (tiny) — using a data URI of a short webm might be large; instead use a hosted sample (anonymous CORS)
+      const sample = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.webm';
+      loadVideo(sample);
+    });
+
+    function loadVideo(src){
+      video.src = src;
+      video.load();
+      video.addEventListener('loadedmetadata', ()=>{
+        // set ranges
+        startR.min = 0; startR.max = video.duration; startR.step = 0.01; startR.value = 0;
+        endR.min = 0; endR.max = video.duration; endR.step = 0.01; endR.value = Math.max(0.1, video.duration);
+        startLabel.textContent = parseFloat(startR.value).toFixed(2);
+        endLabel.textContent = parseFloat(endR.value).toFixed(2);
+        speed.min = 0.25; speed.max = 2; speed.step = 0.05; speed.value = 1;
+        speedLabel.textContent = speed.value + 'x';
+        // set canvas size to video ratio (limit to 1280x720 for performance)
+        const maxW = 1280; const maxH = 720;
+        let vw = video.videoWidth; let vh = video.videoHeight;
+        const ratio = Math.min(maxW/vw, maxH/vh, 1);
+        canvas.width = Math.round(vw * ratio);
+        canvas.height = Math.round(vh * ratio);
+        // start render loop
+        cancelAnimationFrame(rafId);
+        renderLoop();
+      }, {once:true});
+
+      video.addEventListener('ended', ()=>{
+        // stop loop if not recording
+      });
+    }
+
+    // Update labels when ranges change
+    [startR, endR].forEach(r=>r.addEventListener('input', ()=>{
+      // enforce start < end
+      if(parseFloat(startR.value) >= parseFloat(endR.value)){
+        if(r===startR) startR.value = (parseFloat(endR.value) - 0.01).toFixed(2);
+        else endR.value = (parseFloat(startR.value) + 0.01).toFixed(2);
+      }
+      startLabel.textContent = parseFloat(startR.value).toFixed(2);
+      endLabel.textContent = parseFloat(endR.value).toFixed(2);
+    }));
+
+    // Filters
+    [brightness, contrast, saturation, grayscale].forEach(i=>i.addEventListener('input', applyFilters));
+    resetFilters.addEventListener('click', ()=>{
+      brightness.value=100;contrast.value=100;saturation.value=100;grayscale.value=0;applyFilters();
+    });
+
+    // Playback speed
+    speed.addEventListener('input', ()=>{speedLabel.textContent = speed.value + 'x';});
+
+    // Play selection
+    playSel.addEventListener('click', async ()=>{
+      if(!video.src) return alert('Please load a video first.');
+      const s = parseFloat(startR.value); const e = parseFloat(endR.value);
+      video.currentTime = s;
+      video.playbackRate = parseFloat(speed.value);
+      video.play();
+      const onTime = ()=>{
+        if(video.currentTime >= e){
+          video.pause();
+          video.removeEventListener('timeupdate', onTime);
+        }
+      };
+      video.addEventListener('timeupdate', onTime);
+    });
+
+    // Export selection: record canvas while playing the selection
+    recordSel.addEventListener('click', async ()=>{
+      if(!video.src) return alert('Please load a video first.');
+      const s = parseFloat(startR.value); const e = parseFloat(endR.value);
+      if(e - s < 0.05) return alert('Selection too short');
+
+      // Prepare MediaRecorder on canvas stream
+      const stream = canvas.captureStream(30); // 30 FPS
+      const mime = 'video/webm;codecs=vp9,opus';
+      recordedChunks = [];
+      try{
+        mediaRecorder = new MediaRecorder(stream, {mimeType: mime});
+      }catch(err){
+        try{mediaRecorder = new MediaRecorder(stream);}catch(e){return alert('Recording not supported in this browser. Use Chrome/Edge.');}
+      }
+
+      mediaRecorder.ondataavailable = function(e){ if(e.data && e.data.size) recordedChunks.push(e.data); };
+      mediaRecorder.onstop = function(){
+        const blob = new Blob(recordedChunks, {type:'video/webm'});
+        const url = URL.createObjectURL(blob);
+        download.href = url;
+        download.style.display = 'inline-block';
+        download.download = `clip_${Math.floor(s)}_${Math.floor(e)}.webm`;
+        console.log('Export ready — size:', blob.size);
+      };
+
+      // Play the video from s to e while recording
+      video.currentTime = s;
+      video.playbackRate = parseFloat(speed.value);
+
+      // Start recorder slightly before playback starts
+      mediaRecorder.start(100);
+      video.play();
+
+      const onTime = ()=>{
+        // stop when reach end
+        if(video.currentTime >= e || video.ended){
+          video.pause();
+          video.removeEventListener('timeupdate', onTime);
+          setTimeout(()=>{
+            try{mediaRecorder.stop();}catch(e){console.warn(e);} }, 200);
+        }
+      };
+      video.addEventListener('timeupdate', onTime);
+    });
+
+    // Initial filter apply
+    applyFilters();
+
+    // Debug: log errors
+    video.addEventListener('error', (e)=>{console.error('Video error', e);alert('Could not load video — check console for details.');});
+
+    // Cleanup object URLs when user navigates away
+    window.addEventListener('unload', ()=>{ try{URL.revokeObjectURL(video.src);}catch(e){} });
+  </script>
+</body>
+</html>
